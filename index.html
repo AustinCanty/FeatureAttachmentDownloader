@@ -33,20 +33,22 @@ summary{cursor:pointer;color:var(--blue);font-weight:700}
 #status{min-height:20px;margin:10px 0 0}#status.bad{color:var(--bad);font-weight:700}#status.ok{color:var(--ok);font-weight:700}
 .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;background:var(--teal)}
 [hidden]{display:none!important}
+.framed .panel{max-width:none}.framed section{border:0}a{color:var(--teal)}
 </style>
 </head>
 <body>
 <div class="panel">
-  <section>
+  <section id="pasteBox">
     <h2>Selected photos</h2>
     <label for="link">Paste the Data Viewer link after selecting points there</label>
     <input id="link" type="text" autocomplete="off" placeholder="https://experience.arcgis.com/experience/...">
-    <div id="tokBox" hidden><label for="token">ArcGIS token</label><input id="token" type="password" autocomplete="off"></div>
     <div class="row"><button id="linkBtn">Use link</button></div>
   </section>
   <section>
     <h2>Download</h2>
     <p class="count" id="count">Nothing selected</p>
+    <p class="sub" id="how" hidden>Select photo points on the map and they will be listed here.</p>
+    <div id="tokBox" hidden><label for="token">ArcGIS token</label><input id="token" type="password" autocomplete="off"><div class="row"><button id="tokBtn">Use token</button></div></div>
     <ul id="list"></ul>
     <label for="nameBy">Name each photo by</label><select id="nameBy"></select>
     <label for="folders">Folders in the zip</label>
@@ -54,6 +56,7 @@ summary{cursor:pointer;color:var(--blue);font-weight:700}
     <div class="row"><button class="main" id="go" disabled>Download photos</button></div>
     <div class="bar" id="bar" hidden><i></i></div>
     <p id="status" role="status" aria-live="polite"></p>
+    <p class="sub" id="newTab" hidden>If the download did not start, <a target="_blank" rel="noopener">download these photos in a new tab</a>.</p>
   </section>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -74,7 +77,7 @@ async function api(url,params={}){
   const r=await fetch(url,{method:'POST',body}); if(!r.ok) throw new Error('ArcGIS returned HTTP '+r.status+'.');
   const j=await r.json();
   if(j.error){
-    if([498,499,403].includes(j.error.code)){$('tokBox').hidden=false; throw new Error('This layer needs an ArcGIS token, or your token has expired. Paste one in the box below, then click Use link again.')}
+    if([498,499,403].includes(j.error.code)){$('tokBox').hidden=false; throw new Error('This layer needs an ArcGIS token, or your token has expired. Paste one in the box below, then click Use token.')}
     throw new Error(j.error.message||('ArcGIS error '+j.error.code));
   }
   return j;
@@ -91,6 +94,8 @@ async function resolve(input){
   return {base:m[1],id:m[2]==null?null:+m[2]};
 }
 
+let linking=null;
+const ready=()=>linking||(linking=connect().catch(e=>{linking=null;throw e}));
 async function connect(){
   const r=await resolve(LAYER); let id=r.id;
   if(id==null){const l=((await api(r.base)).layers||[]).filter(l=>!l.subLayerIds); if(!l.length) throw new Error('The photo service has no layers.'); id=l[0].id}
@@ -118,13 +123,15 @@ function idsFromLink(u){
   if(!uniq.length) throw new Error('No selected records were found in that link. Select points in the Data Viewer, then copy its full address again.');
   return uniq[0].split(',').map(Number);
 }
-const sent=()=>/[#&]ids=/.test(location.hash);
+const framed=window.self!==window.top;            // true inside the Data Viewer
+const sent=()=>/[#?&]ids(=|%3D)\d/i.test(location.search+location.hash);
+let last=null,next=null;
 async function useLink(u,from){
-  if(S.busy) return; S.sel=new Set(); S.busy=true; refresh(); let msg='',kind='bad';
+  if(S.busy){next=[u,from]; return} last=[u,from]; $('newTab').hidden=true; S.sel=new Set(); S.busy=true; refresh(); let msg='',kind='bad';
   try{
     if(!u) throw new Error('Paste a Data Viewer link first.');
     const ids=[...new Set(idsFromLink(u))]; say('Finding the selected photos\u2026');
-    if(!S.meta) await connect();
+    await ready(); $('tokBox').hidden=true;
     for(let i=0;i<ids.length;i+=200){const j=await api(S.url+'/query',{objectIds:ids.slice(i,i+200).join(','),outFields:'*',returnGeometry:true,outSR:4326});
       (j.features||[]).forEach(f=>S.feats.set(f.attributes[S.oid],f))}
     const hit=ids.filter(i=>S.feats.has(i)), miss=ids.length-hit.length;
@@ -132,10 +139,12 @@ async function useLink(u,from){
     S.sel=new Set(hit); await loadAtt();
     msg='Selected '+plural(hit.length,'point')+' from '+from+'.'+(miss?' '+plural(miss,'record')+' did not match the photo layer.':''); if(!miss) kind='ok';
   }catch(e){msg=e.message==='Failed to fetch'?'Could not reach ArcGIS. Check your connection and try again.':e.message}
-  S.busy=false; refresh(); say(msg,kind);
+  S.busy=false; refresh(); say(msg,kind); runNext();
 }
+function runNext(){if(next){const n=next; next=null; n[0]==null?clearAll():useLink(...n)}}
+function clearAll(){if(S.busy){next=[null]; return} last=null; S.sel=new Set(); $('newTab').hidden=true; refresh()}
 function refresh(){
-  $('linkBtn').disabled=S.busy; say(''); const ul=$('list'); ul.innerHTML='';
+  $('linkBtn').disabled=$('tokBtn').disabled=S.busy; $('how').hidden=!framed||S.sel.size>0||S.busy; say(''); const ul=$('list'); ul.innerHTML='';
   for(const id of S.sel){
     const f=S.feats.get(id), li=document.createElement('li'), z=document.createElement('div'), b=document.createElement('b'), s=document.createElement('span'), x=document.createElement('button');
     z.className='z'; b.textContent=label(f)||'Photo point '+id; s.textContent=S.projF?projOf(f):'ID '+id; z.append(b,s);
@@ -190,6 +199,8 @@ async function download(){
     msg='Downloaded '+plural(jobs.length-bad,'photo')+(parts.length>1?' in '+parts.length+' zip files':'')+'.'; if(bad){msg+=' '+plural(bad,'photo')+' failed and '+(bad===1?'is':'are')+' marked FAILED in photo_index.csv.';kind='bad'}
   }catch(e){msg=e.message;kind='bad'}
   S.busy=false; $('bar').hidden=true; refresh(); say(msg,kind);
+  if(framed&&kind==='ok'){const l=$('newTab'); l.querySelector('a').href=location.href.replace(/[?#].*$/,'')+'#ids='+[...S.sel].join(',')+'&start=1'; l.hidden=false; say(msg.replace(/^Downloaded (.*?)\.$/,'Zip ready with $1. Check your browser downloads.'),kind)}
+  runNext();
 }
 
 
@@ -197,8 +208,11 @@ $('linkBtn').onclick=()=>useLink($('link').value.trim(),'the Data Viewer link');
 $('link').onkeydown=e=>{if(e.key==='Enter') $('linkBtn').click()};
 $('nameBy').onchange=refresh;
 $('go').onclick=download;
-const fromUrl=()=>{if(sent()) {$('link').value=location.href; useLink(location.hash,'the Data Viewer')}};
-addEventListener('hashchange',fromUrl); fromUrl();
+$('tokBtn').onclick=()=>last?useLink(...last):ready().then(()=>{$('tokBox').hidden=true; say('')}).catch(e=>say(e.message,'bad'));
+const fromUrl=()=>{if(sent()){if(!framed) $('link').value=location.href; useLink(location.search+location.hash,framed?'the map':'the Data Viewer')} else if(framed) clearAll()};
+if(framed){document.documentElement.classList.add('framed'); $('pasteBox').hidden=true}
+addEventListener('hashchange',fromUrl); refresh();
+if(sent()){fromUrl(); if(!framed&&/[&]start=1/.test(location.hash)){const t=setInterval(()=>{if(S.busy) return; clearInterval(t); if(!$('go').disabled) download()},100)}} else ready().catch(e=>say(e.message==='Failed to fetch'?'Could not reach ArcGIS. Check your connection and try again.':e.message,'bad'));
 </script>
 </body>
 </html>
