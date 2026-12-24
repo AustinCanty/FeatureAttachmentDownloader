@@ -4,12 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Field Photo Downloader</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--blue:#192953;--teal:#007c88;--sel:#f2a900;--text:#3B3A3D;--mut:#5d6470;--line:#d5d9e2;--soft:#f4f6f9;--bad:#a12d2d;--ok:#23663a}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
-body{font:14px/1.45 Arial,Helvetica,sans-serif;color:var(--text);display:grid;grid-template-columns:390px 1fr;background:#fff}
-.panel{overflow-y:auto;border-right:1px solid var(--line);display:flex;flex-direction:column}
+body{font:14px/1.45 Arial,Helvetica,sans-serif;color:var(--text);background:#fff}
+.panel{max-width:560px;margin:0 auto}
 .panel header{padding:18px 20px;background:var(--soft);border-bottom:3px solid #A2BB53}
 h1{font:400 24px/1.2 Georgia,serif;color:var(--blue);margin:0 0 4px}
 .panel section{padding:16px 20px;border-bottom:1px solid var(--line)}
@@ -33,48 +32,20 @@ summary{cursor:pointer;color:var(--blue);font-weight:700}
 #list .x{border:0;padding:5px 8px;font-weight:400;font-size:13px;color:var(--mut)}
 #status{min-height:20px;margin:10px 0 0}#status.bad{color:var(--bad);font-weight:700}#status.ok{color:var(--ok);font-weight:700}
 .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;background:var(--teal)}
-.mapw{position:relative;min-height:320px}#map{position:absolute;inset:0;background:#e6e9ee}
-#map.draw,#map.draw .leaflet-interactive{cursor:crosshair}
-.tools{position:absolute;z-index:800;top:12px;left:12px;display:flex;gap:8px;flex-wrap:wrap;max-width:calc(100% - 80px)}
-.tools button{box-shadow:0 1px 4px rgba(0,0,0,.35);border-color:#fff}
-.tools button[aria-pressed=true]{background:var(--blue);color:#fff}
-.hint{position:absolute;z-index:800;bottom:26px;left:50%;transform:translateX(-50%);background:var(--blue);color:#fff;border-radius:4px;padding:8px 14px;font-size:13px;max-width:80%;text-align:center;pointer-events:none}
-.hint:empty,[hidden]{display:none!important}
-@media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}.mapw{order:-1}.panel{border:0;overflow:visible}}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="panel">
-  <header><h1>Field Photo Downloader</h1><div class="sub">Select photo points and download the photos as a zip.</div></header>
-
   <section>
-    <h2>1. Photo layer</h2>
-    <div id="layerName">Not connected</div><div class="sub" id="layerInfo"></div>
-    <details id="conn" style="margin-top:8px"><summary>Change layer or add a token</summary>
-      <label for="svc">Item link or FeatureServer link</label>
-      <!-- DEFAULT LAYER: change the value below to your live photo layer -->
-      <input id="svc" type="text" value="https://services7.arcgis.com/vZE8iWev3YlXRRXa/arcgis/rest/services/BSC_Survey_Site_Photos_TEST/FeatureServer">
-      <label for="token">ArcGIS token (only if the layer is not public)</label>
-      <input id="token" type="password" autocomplete="off">
-      <div id="layerPick" hidden><label for="layerSel">Layer</label><select id="layerSel"></select></div>
-      <div class="row"><button id="loadBtn">Connect</button></div>
-    </details>
-  </section>
-
-  <section>
-    <h2>2. Select photos</h2>
-    <p class="sub">Draw a rectangle or lasso on the map, or click points one at a time. You can also zoom in and select everything in view. Each step adds to the selection.</p>
-    <div id="projBox"><label for="proj" id="projLabel">Show one project</label><select id="proj"></select></div>
-    <div class="row"><button id="allBtn" disabled>Select all in map view</button></div>
-    <label for="link">Or paste the Data Viewer link after selecting points there</label>
+    <h2>Selected photos</h2>
+    <label for="link">Paste the Data Viewer link after selecting points there</label>
     <input id="link" type="text" autocomplete="off" placeholder="https://experience.arcgis.com/experience/...">
-    <div class="row"><button id="linkBtn" disabled>Use link</button><button id="fileBtn" disabled>Open an exported file</button></div>
-    <input type="file" id="file" accept=".csv,.json,.geojson" hidden>
-    <p class="sub" style="margin:8px 0 0">The exported file can be a CSV or GeoJSON of your selected records.</p>
+    <div id="tokBox" hidden><label for="token">ArcGIS token</label><input id="token" type="password" autocomplete="off"></div>
+    <div class="row"><button id="linkBtn">Use link</button></div>
   </section>
-
   <section>
-    <h2>3. Download</h2>
+    <h2>Download</h2>
     <p class="count" id="count">Nothing selected</p>
     <ul id="list"></ul>
     <label for="nameBy">Name each photo by</label><select id="nameBy"></select>
@@ -85,29 +56,25 @@ summary{cursor:pointer;color:var(--blue);font-weight:700}
     <p id="status" role="status" aria-live="polite"></p>
   </section>
 </div>
-<div class="mapw"><div id="map" aria-label="Map of photo points"></div>
-  <div class="tools" role="toolbar" aria-label="Selection tools">
-    <button data-tool="rect" aria-pressed="false">Rectangle</button><button data-tool="lasso" aria-pressed="false">Lasso</button><button id="clear" disabled>Clear selection</button>
-  </div><div class="hint" id="hint"></div>
-</div>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
+/* PHOTO LAYER: must be the same layer the Data Viewer uses */
+const LAYER='https://services7.arcgis.com/vZE8iWev3YlXRRXa/arcgis/rest/services/BSC_Survey_Site_Photos_TEST/FeatureServer';
+
 const $=id=>document.getElementById(id);
 const PART_BYTES=400*1024*1024;               // start a new zip after about 400 MB
-const S={url:'',base:'',meta:null,oid:'OBJECTID',gid:null,projF:null,feats:new Map(),sel:new Set(),att:new Map(),run:0,busy:false};
+const S={url:'',meta:null,oid:'OBJECTID',projF:null,feats:new Map(),sel:new Set(),att:new Map(),busy:false};
 const say=(m,k)=>{$('status').textContent=m||'';$('status').className=k||''};
 const plural=(n,w)=>n.toLocaleString()+' '+w+(n===1?'':'s');
 const mb=b=>b>=1e9?(b/1073741824).toFixed(1)+' GB':Math.max(1,Math.round(b/1048576))+' MB';
 
-/* ---------- ArcGIS requests ---------- */
+
 async function api(url,params={}){
   const body=new URLSearchParams({f:'json',...params}); const t=$('token').value.trim(); if(t) body.set('token',t);
   const r=await fetch(url,{method:'POST',body}); if(!r.ok) throw new Error('ArcGIS returned HTTP '+r.status+'.');
   const j=await r.json();
   if(j.error){
-    if([498,499,403].includes(j.error.code)) throw new Error('This layer needs an ArcGIS token, or your token has expired. Add one under "Change layer or add a token".');
+    if([498,499,403].includes(j.error.code)){$('tokBox').hidden=false; throw new Error('This layer needs an ArcGIS token, or your token has expired. Paste one in the box below, then click Use link again.')}
     throw new Error(j.error.message||('ArcGIS error '+j.error.code));
   }
   return j;
@@ -123,91 +90,57 @@ async function resolve(input){
   if(!m) throw new Error('Paste an ArcGIS item link or a FeatureServer link.');
   return {base:m[1],id:m[2]==null?null:+m[2]};
 }
+
 async function connect(){
-  $('loadBtn').disabled=true; say('Connecting\u2026');
-  try{
-    const r=await resolve($('svc').value); S.base=r.base;
-    const svc=await api(r.base); const layers=(svc.layers||[]).filter(l=>!l.subLayerIds);
-    if(!layers.length) throw new Error('That service has no layers.');
-    $('layerSel').innerHTML=''; layers.forEach(l=>$('layerSel').add(new Option(l.name,l.id)));
-    $('layerPick').hidden=layers.length<2; if(r.id!=null) $('layerSel').value=r.id;
-    await loadLayer();
-    try{localStorage.setItem('photoLayer',$('svc').value.trim())}catch(e){}
-  }catch(e){ $('conn').open=true; say(e.message==='Failed to fetch'?'Could not reach ArcGIS. Check your connection and the link.':e.message,'bad') }
-  $('loadBtn').disabled=false;
-}
-async function loadLayer(){
-  const run=++S.run; S.url=S.base+'/'+$('layerSel').value;
-  S.feats.clear(); S.sel.clear(); S.att.clear(); setTool(null); drawPoints(); refresh();
-  const m=await api(S.url); if(run!==S.run) return;
-  if(m.geometryType!=='esriGeometryPoint') throw new Error('"'+m.name+'" is not a point layer.');
-  if(!m.hasAttachments) throw new Error('"'+m.name+'" has no photo attachments.');
-  S.meta=m; const F=m.fields||[]; const n=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-  S.oid=m.objectIdField||(F.find(f=>f.type==='esriFieldTypeOID')||{}).name||'OBJECTID';
-  S.gid=m.globalIdField||(F.find(f=>f.type==='esriFieldTypeGlobalID')||{}).name||null;
+  const r=await resolve(LAYER); let id=r.id;
+  if(id==null){const l=((await api(r.base)).layers||[]).filter(l=>!l.subLayerIds); if(!l.length) throw new Error('The photo service has no layers.'); id=l[0].id}
+  const m=await api(r.base+'/'+id); if(!m.hasAttachments) throw new Error('"'+m.name+'" has no photo attachments.');
+  S.url=r.base+'/'+id; const F=m.fields||[], n=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const find=(...k)=>{for(const x of k){const f=F.find(f=>n(f.name)===x||n(f.alias)===x); if(f) return f.name} return null};
+  S.oid=m.objectIdField||(F.find(f=>f.type==='esriFieldTypeOID')||{}).name||'OBJECTID';
   S.projF=find('projectnumber','projectno','projectnum','projnumber','projno');
-  let last=-1;
-  for(;;){
-    const j=await api(S.url+'/query',{where:S.oid+' > '+last,outFields:'*',returnGeometry:true,outSR:4326,orderByFields:S.oid});
-    if(run!==S.run) return; const fs=j.features||[];
-    fs.forEach(f=>{const id=f.attributes[S.oid]; last=Math.max(last,id); S.feats.set(id,f)});
-    say('Loading points: '+S.feats.size.toLocaleString()+'\u2026'); if(!fs.length||!j.exceededTransferLimit) break;
-  }
-  $('layerName').textContent=m.name; $('layerInfo').textContent=plural(S.feats.size,'photo point');
-  const p=$('proj'); p.innerHTML=''; p.add(new Option('All projects',''));
-  $('projBox').hidden=!S.projF;
-  if(S.projF){const c=new Map(); S.feats.forEach(f=>{const v=projOf(f); c.set(v,(c.get(v)||0)+1)});
-    [...c].sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).forEach(([v,k])=>p.add(new Option(v+' ('+k+')',v)))}
-  const by=$('nameBy'); by.innerHTML='';
-  F.filter(f=>/String|OID|Integer|Double/.test(f.type)).forEach(f=>by.add(new Option(f.alias||f.name,f.name)));
+  const by=$('nameBy'); by.innerHTML=''; F.filter(f=>/String|OID|Integer|Double/.test(f.type)).forEach(f=>by.add(new Option(f.alias||f.name,f.name)));
   by.value=find('comments','comment','description','name')||m.displayField||S.oid; if(!by.value) by.value=S.oid;
-  $('conn').open=false; drawPoints(true); refresh(); say('');
+  S.meta=m;
 }
 const projOf=f=>{const v=S.projF?f.attributes[S.projF]:null; return v==null||String(v).trim()===''?'No project number':String(v).trim()};
-const shown=()=>{const p=$('proj').value; return [...S.feats].filter(([,f])=>!p||projOf(f)===p)};
 
-/* ---------- Map ---------- */
-const map=L.map('map',{preferCanvas:true,zoomControl:false,boxZoom:false}).setView([42.25,-71.8],8);
-L.control.zoom({position:'topright'}).addTo(map);
-const tile=(n,o)=>L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/'+n+'/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:19,...o});
-const img=tile('World_Imagery',{attribution:'Esri, Maxar, Earthstar Geographics'}).addTo(map), str=tile('World_Street_Map',{attribution:'Esri, HERE, Garmin'});
-L.control.layers({Imagery:img,Streets:str},null,{position:'topright'}).addTo(map);
-const layer=L.layerGroup().addTo(map); let marks=new Map();
-const look=on=>on?{radius:7,color:'#fff',weight:2,fillColor:'#f2a900',fillOpacity:1}:{radius:5,color:'#fff',weight:1.5,fillColor:'#007c88',fillOpacity:.95};
-function drawPoints(zoom){
-  layer.clearLayers(); marks=new Map(); const b=L.latLngBounds([]);
-  shown().forEach(([id,f])=>{const g=f.geometry; if(!g||!isFinite(g.x)||!isFinite(g.y)||g.x==='NaN') return;
-    const m=L.circleMarker([g.y,g.x],look(S.sel.has(id))); m.on('click',e=>{L.DomEvent.stop(e); if(tool||S.busy) return; S.sel.has(id)?S.sel.delete(id):S.sel.add(id); refresh()});
-    marks.set(id,m); m.addTo(layer); b.extend(m.getLatLng())});
-  if(zoom&&b.isValid()) map.fitBounds(b,{padding:[50,50],maxZoom:18});
+/* ---------- Selection from a link ----------
+   This page:    ...#ids=12,13,14   (OBJECTIDs, sent by a Data Viewer button)
+   Pasted link:  Data Viewer address holding #data_s=id:<data source>:12+13+14 */
+function idsFromLink(u){
+  let t=u; try{t=decodeURIComponent(u)}catch(e){}
+  const own=t.match(/[#?&]ids=([\d,+ ]+)/); if(own) return own[1].split(/[,+ ]+/).filter(Boolean).map(Number);
+  const part=(t.match(/[#?&]data_s=([^&]*)/)||[])[1], old=(t.match(/[#?&]data_id=([^&#]*)/)||[])[1];
+  const sets=[...(part||'').matchAll(/(?:^|,)id:([^:,]+):([\d+ ]+)/g),...(part?'':old||'').matchAll(/(?:^|,)([^:,]+):([\d+ ]+)/g)].map(m=>m[2].split(/[+ ]+/).filter(Boolean).map(Number).sort((a,b)=>a-b).join());
+  const uniq=[...new Set(sets.filter(Boolean))];
+  if(uniq.length>1) throw new Error('That link has selections from more than one layer. Clear the other selections in the Data Viewer, then copy the link again.');
+  if(!uniq.length) throw new Error('No selected records were found in that link. Select points in the Data Viewer, then copy its full address again.');
+  return uniq[0].split(',').map(Number);
 }
-let tool=null,draw=null; const el=map.getContainer();
-function setTool(t){tool=t&&t!==tool?t:null; if(draw){map.removeLayer(draw.s);draw=null}
-  document.querySelectorAll('[data-tool]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===tool)); el.classList.toggle('draw',!!tool);
-  map.dragging[tool?'disable':'enable'](); $('hint').textContent=tool?'Drag on the map to select. Press Esc or the button again to stop.':''}
-el.addEventListener('pointerdown',e=>{if(!tool||S.busy||e.button||e.target.closest('.leaflet-control')) return; e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId);
-  const p=map.mouseEventToLatLng(e), o={color:'#fff',weight:2.5,dashArray:'6 5',fillColor:'#f2a900',fillOpacity:.18,interactive:false}; draw={p:[p],s:tool==='rect'?L.rectangle([p,p],o):L.polygon([p],o)}; draw.s.addTo(map)},true);
-el.addEventListener('pointermove',e=>{if(!draw) return; e.stopPropagation(); const p=map.mouseEventToLatLng(e);
-  if(tool==='rect'){draw.p[1]=p; draw.s.setBounds(L.latLngBounds(draw.p[0],p))} else {draw.p.push(p); draw.s.setLatLngs(draw.p)}},true);
-el.addEventListener('pointerup',e=>{if(!draw) return; e.stopPropagation(); const d=draw; draw=null; map.removeLayer(d.s); if(d.p.length<2) return;
-  let hit; if(tool==='rect'){const b=L.latLngBounds(d.p[0],d.p[1]); hit=q=>b.contains(q)}
-  else hit=q=>{let c=false; for(let i=0,j=d.p.length-1;i<d.p.length;j=i++){const a=d.p[i],b=d.p[j]; if((a.lat>q.lat)!==(b.lat>q.lat)&&q.lng<(b.lng-a.lng)*(q.lat-a.lat)/(b.lat-a.lat)+a.lng) c=!c} return c};
-  let n=0; marks.forEach((m,id)=>{if(hit(m.getLatLng())){n++; S.sel.add(id)}}); refresh(); if(!n) say('No photo points in that shape.')},true);
-el.addEventListener('pointercancel',()=>{if(draw){map.removeLayer(draw.s);draw=null}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape') setTool(null)});
-
-/* ---------- Selection ---------- */
-let tmr;
+const sent=()=>/[#&]ids=/.test(location.hash);
+async function useLink(u,from){
+  if(S.busy) return; S.sel=new Set(); S.busy=true; refresh(); let msg='',kind='bad';
+  try{
+    if(!u) throw new Error('Paste a Data Viewer link first.');
+    const ids=[...new Set(idsFromLink(u))]; say('Finding the selected photos\u2026');
+    if(!S.meta) await connect();
+    for(let i=0;i<ids.length;i+=200){const j=await api(S.url+'/query',{objectIds:ids.slice(i,i+200).join(','),outFields:'*',returnGeometry:true,outSR:4326});
+      (j.features||[]).forEach(f=>S.feats.set(f.attributes[S.oid],f))}
+    const hit=ids.filter(i=>S.feats.has(i)), miss=ids.length-hit.length;
+    if(!hit.length) throw new Error('None of the records in that link were found in the photo layer. The Data Viewer may be using a different layer.');
+    S.sel=new Set(hit); await loadAtt();
+    msg='Selected '+plural(hit.length,'point')+' from '+from+'.'+(miss?' '+plural(miss,'record')+' did not match the photo layer.':''); if(!miss) kind='ok';
+  }catch(e){msg=e.message==='Failed to fetch'?'Could not reach ArcGIS. Check your connection and try again.':e.message}
+  S.busy=false; refresh(); say(msg,kind);
+}
 function refresh(){
-  marks.forEach((m,id)=>{const on=S.sel.has(id); m.setStyle(look(on)); m.setRadius(look(on).radius); if(on) m.bringToFront()});
-  say(''); $('clear').disabled=!S.sel.size||S.busy; $('allBtn').disabled=$('fileBtn').disabled=$('linkBtn').disabled=!S.feats.size||S.busy;
-  const ul=$('list'); ul.innerHTML=''; let i=0;
-  for(const id of S.sel){ if(i++>=150){const li=document.createElement('li'); li.textContent='Plus '+(S.sel.size-150).toLocaleString()+' more, all included in the download'; ul.append(li); break}
-    const f=S.feats.get(id), li=document.createElement('li'), z=document.createElement('button'), b=document.createElement('b'), s=document.createElement('span'), x=document.createElement('button');
-    z.className='z'; b.textContent=label(f)||'Photo point '+id; s.textContent=S.projF?projOf(f):'ID '+id; z.append(b,s); z.onclick=()=>{const g=f.geometry; if(g) map.setView([g.y,g.x],Math.max(map.getZoom(),19))};
+  $('linkBtn').disabled=S.busy; say(''); const ul=$('list'); ul.innerHTML='';
+  for(const id of S.sel){
+    const f=S.feats.get(id), li=document.createElement('li'), z=document.createElement('div'), b=document.createElement('b'), s=document.createElement('span'), x=document.createElement('button');
+    z.className='z'; b.textContent=label(f)||'Photo point '+id; s.textContent=S.projF?projOf(f):'ID '+id; z.append(b,s);
     x.className='x'; x.textContent='Remove'; x.setAttribute('aria-label','Remove '+b.textContent); x.disabled=S.busy; x.onclick=()=>{S.sel.delete(id);refresh()}; li.append(z,x); ul.append(li)}
-  count(); clearTimeout(tmr); if(S.sel.size) tmr=setTimeout(()=>loadAtt().then(count).catch(e=>say(e.message,'bad')),350);
+  count();
 }
 const label=f=>{const v=f.attributes[$('nameBy').value]; return v==null?'':String(v).trim()};
 function count(){
@@ -224,62 +157,13 @@ async function loadAtt(){
   for(let i=0;i<need.length;i+=100) await get(need.slice(i,i+100));
 }
 
-/* ---------- Selection file from the Data Viewer ---------- */
-function csvRows(t){const R=[];let r=[],c='',q=false; t=t.replace(/^\uFEFF/,'');
-  for(let i=0;i<t.length;i++){const h=t[i]; if(q){if(h==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=h}
-    else if(h==='"') q=true; else if(h===','){r.push(c);c=''} else if(h==='\n'){r.push(c.replace(/\r$/,''));R.push(r);r=[];c=''} else c+=h}
-  if(c||r.length){r.push(c.replace(/\r$/,''));R.push(r)} return R.filter(x=>x.some(v=>v!==''))}
-function rowsFrom(name,text){
-  if(/\.csv$/i.test(name)){const [h,...R]=csvRows(text); return R.map(r=>Object.fromEntries((h||[]).map((k,i)=>[k,r[i]])))}
-  const j=JSON.parse(text), fs=Array.isArray(j)?j:j.features||[]; return fs.map(f=>({...(f.id!=null?{OBJECTID:f.id}:{}),...(f.properties||f.attributes||f)}));
-}
-async function useFile(file){
-  try{
-    const rows=rowsFrom(file.name,await file.text()); if(!rows.length) throw new Error('No records were found in '+file.name+'.');
-    const n=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,''), al=k=>n(((S.meta.fields||[]).find(f=>f.name===k)||{}).alias||k), keys=Object.keys(rows[0]);
-    const gk=S.gid&&keys.find(k=>[n(S.gid),al(S.gid),'globalid'].includes(n(k))), ok=keys.find(k=>[n(S.oid),al(S.oid),'objectid','fid'].includes(n(k)));
-    if(!gk&&!ok) throw new Error('That file has no OBJECTID or GlobalID column. Show one of them in the Data Viewer table, then export again.');
-    const byG=new Map(); if(gk) S.feats.forEach((f,id)=>byG.set(n(f.attributes[S.gid]),id));
-    const hit=new Set(); let miss=0; rows.forEach(r=>{const id=gk?byG.get(n(r[gk])):Number(String(r[ok]).replace(/[,\s]/g,'')); S.feats.has(id)?hit.add(id):miss++});
-    if(!hit.size) throw new Error('None of the records in that file match this photo layer. Check that the tool is connected to the same layer as the Data Viewer.');
-    applySel(hit,miss,file.name);
-  }catch(e){say(e instanceof SyntaxError?'That file could not be read.':e.message,'bad')}
-}
-
-function applySel(hit,miss,from){
-  setTool(null); $('proj').value=''; S.sel=hit; drawPoints(); refresh();
-  const b=L.latLngBounds([...hit].map(i=>marks.get(i)).filter(Boolean).map(m=>m.getLatLng())); if(b.isValid()) map.fitBounds(b,{padding:[50,50],maxZoom:19});
-  say('Selected '+plural(hit.size,'point')+' from '+from+'.'+(miss?' '+plural(miss,'record')+' did not match this layer.':''),miss?'bad':'ok');
-}
-
-/* ---------- Selection from a link ----------
-   This page:    ...SurveyPhoto-exporter.html#ids=12,13,14   (OBJECTIDs, sent by a Data Viewer button)
-   Pasted link:  Data Viewer address holding #data_s=id:<data source>:12+13+14 */
-function idsFromLink(u){
-  let t=u; try{t=decodeURIComponent(u)}catch(e){}
-  const own=t.match(/[#?&]ids=([\d,+ ]+)/); if(own) return own[1].split(/[,+ ]+/).filter(Boolean).map(Number);
-  const part=(t.match(/[#?&]data_s=([^&]*)/)||[])[1], old=(t.match(/[#?&]data_id=([^&#]*)/)||[])[1];
-  const sets=[...(part||'').matchAll(/(?:^|,)id:([^:,]+):([\d+ ]+)/g),...(part?'':old||'').matchAll(/(?:^|,)([^:,]+):([\d+ ]+)/g)].map(m=>m[2].split(/[+ ]+/).filter(Boolean).map(Number).sort((a,b)=>a-b).join());
-  const uniq=[...new Set(sets.filter(Boolean))];
-  if(uniq.length>1) throw new Error('That link has selections from more than one layer. Clear the other selections in the Data Viewer, then copy the link again.');
-  if(!uniq.length) throw new Error('No selected records were found in that link. Export the selection as CSV and use "Open an exported file" instead.');
-  return uniq[0].split(',').map(Number);
-}
-function useLink(u,from){
-  try{
-    const ids=new Set(idsFromLink(u)), hit=new Set([...ids].filter(i=>S.feats.has(i)));
-    if(!hit.size) throw new Error('None of the records in that link match this photo layer. Check that the tool is connected to the same layer as the Data Viewer.');
-    applySel(hit,ids.size-hit.size,from);
-  }catch(e){say(e.message,'bad')}
-}
-const sent=()=>/[#&]ids=/.test(location.hash);
 
 /* ---------- Download ---------- */
 const clean=s=>String(s).replace(/[\\\/:*?"<>|\x00-\x1f]/g,'_').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'').slice(0,80);
 const q=v=>{v=v==null?'':String(v); if(/^[=+\-@]/.test(v)&&isNaN(v)) v="'"+v; return /[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
 function save(blob,name){const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 async function download(){
-  S.busy=true; setTool(null); refresh(); clearTimeout(tmr); $('bar').hidden=false; const bar=$('bar').firstElementChild; bar.style.width='0';
+  S.busy=true; refresh(); $('bar').hidden=false; const bar=$('bar').firstElementChild; bar.style.width='0';
   let msg='',kind='ok';
   try{
     say('Checking photos\u2026'); await loadAtt(); count();
@@ -305,24 +189,16 @@ async function download(){
     if(bad===jobs.length) throw new Error('None of the photos could be downloaded. If the layer is secured, check your token.');
     msg='Downloaded '+plural(jobs.length-bad,'photo')+(parts.length>1?' in '+parts.length+' zip files':'')+'.'; if(bad){msg+=' '+plural(bad,'photo')+' failed and '+(bad===1?'is':'are')+' marked FAILED in photo_index.csv.';kind='bad'}
   }catch(e){msg=e.message;kind='bad'}
-  S.busy=false; $('bar').hidden=true; refresh(); clearTimeout(tmr); say(msg,kind);
+  S.busy=false; $('bar').hidden=true; refresh(); say(msg,kind);
 }
 
-/* ---------- Wiring ---------- */
-document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
-$('clear').onclick=()=>{S.sel.clear();refresh()};
-$('allBtn').onclick=()=>{const b=map.getBounds(); let n=0; marks.forEach((m,id)=>{if(b.contains(m.getLatLng())){n++; S.sel.add(id)}}); refresh(); if(!n) say('No photo points in the current map view.')};
-$('proj').onchange=()=>drawPoints(true);
-$('nameBy').onchange=()=>refresh();
-$('fileBtn').onclick=()=>$('file').click();
-$('file').onchange=e=>{const f=e.target.files[0]; if(f) useFile(f); e.target.value=''};
+
 $('linkBtn').onclick=()=>useLink($('link').value.trim(),'the Data Viewer link');
-$('link').onkeydown=e=>{if(e.key==='Enter'&&!$('linkBtn').disabled) $('linkBtn').click()};
-addEventListener('hashchange',()=>{if(sent()&&S.feats.size&&!S.busy) useLink(location.hash,'the Data Viewer')});
-$('loadBtn').onclick=connect; $('layerSel').onchange=()=>loadLayer().catch(e=>say(e.message,'bad'));
+$('link').onkeydown=e=>{if(e.key==='Enter') $('linkBtn').click()};
+$('nameBy').onchange=refresh;
 $('go').onclick=download;
-try{const u=localStorage.getItem('photoLayer'); if(u&&!sent()) $('svc').value=u}catch(e){}
-connect().then(()=>{if(sent()&&S.feats.size) useLink(location.hash,'the Data Viewer')});
+const fromUrl=()=>{if(sent()) {$('link').value=location.href; useLink(location.hash,'the Data Viewer')}};
+addEventListener('hashchange',fromUrl); fromUrl();
 </script>
 </body>
 </html>
