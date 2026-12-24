@@ -112,11 +112,12 @@ const projOf=f=>{const v=S.projF?f.attributes[S.projF]:null; return v==null||Str
 
 /* ---------- Selection from a link ----------
    This page:    ...#ids=12,13,14   (OBJECTIDs, sent by a Data Viewer button)
+   Embed widget: ...#sel=id:<data source>:12+13+14   (the Data Viewer's own data_s value)
    Pasted link:  Data Viewer address holding #data_s=id:<data source>:12+13+14 */
 function idsFromLink(u){
   let t=u; try{t=decodeURIComponent(u)}catch(e){}
   const own=t.match(/[#?&]ids=([\d,+ ]+)/); if(own) return own[1].split(/[,+ ]+/).filter(Boolean).map(Number);
-  const part=(t.match(/[#?&]data_s=([^&]*)/)||[])[1], old=(t.match(/[#?&]data_id=([^&#]*)/)||[])[1];
+  const part=(t.match(/[#?&](?:data_s|sel)=([^&]*)/)||[])[1], old=(t.match(/[#?&]data_id=([^&#]*)/)||[])[1];
   const sets=[...(part||'').matchAll(/(?:^|,)id:([^:,]+):([\d+ ]+)/g),...(part?'':old||'').matchAll(/(?:^|,)([^:,]+):([\d+ ]+)/g)].map(m=>m[2].split(/[+ ]+/).filter(Boolean).map(Number).sort((a,b)=>a-b).join());
   const uniq=[...new Set(sets.filter(Boolean))];
   if(uniq.length>1) throw new Error('That link has selections from more than one layer. Clear the other selections in the Data Viewer, then copy the link again.');
@@ -124,7 +125,7 @@ function idsFromLink(u){
   return uniq[0].split(',').map(Number);
 }
 const framed=window.self!==window.top;            // true inside the Data Viewer
-const sent=()=>/[#?&]ids(=|%3D)\d/i.test(location.search+location.hash);
+const sent=()=>{let t=location.search+location.hash; try{t=decodeURIComponent(t)}catch(e){} return /[#?&](ids|sel)=[^&{]*\d/i.test(t)};
 let last=null,next=null;
 async function useLink(u,from){
   if(S.busy){next=[u,from]; return} last=[u,from]; $('newTab').hidden=true; S.sel=new Set(); S.busy=true; refresh(); let msg='',kind='bad';
@@ -209,10 +210,12 @@ $('link').onkeydown=e=>{if(e.key==='Enter') $('linkBtn').click()};
 $('nameBy').onchange=refresh;
 $('go').onclick=download;
 $('tokBtn').onclick=()=>last?useLink(...last):ready().then(()=>{$('tokBox').hidden=true; say('')}).catch(e=>say(e.message,'bad'));
-const fromUrl=()=>{if(sent()){if(!framed) $('link').value=location.href; useLink(location.search+location.hash,framed?'the map':'the Data Viewer')} else if(framed) clearAll()};
+const fromUrl=()=>{if(sent()){if(!framed) $('link').value=location.href; useLink(location.search+location.hash,framed?'the map':'the Data Viewer')} else if(framed) clearAll(); note()};
+// says so if the Embed widget passed its placeholder instead of a selection
+const note=()=>{if(framed&&/%7B|\{/i.test(location.hash+location.search)) say('The Data Viewer did not fill in the selection. Received: '+decodeURIComponent(location.search+location.hash),'bad')};
 if(framed){document.documentElement.classList.add('framed'); $('pasteBox').hidden=true}
 addEventListener('hashchange',fromUrl); refresh();
-if(sent()){fromUrl(); if(!framed&&/[&]start=1/.test(location.hash)){const t=setInterval(()=>{if(S.busy) return; clearInterval(t); if(!$('go').disabled) download()},100)}} else ready().catch(e=>say(e.message==='Failed to fetch'?'Could not reach ArcGIS. Check your connection and try again.':e.message,'bad'));
+if(sent()){fromUrl(); if(!framed&&/[&]start=1/.test(location.hash)){const t=setInterval(()=>{if(S.busy) return; clearInterval(t); if(!$('go').disabled) download()},100)}} else ready().then(note).catch(e=>say(e.message==='Failed to fetch'?'Could not reach ArcGIS. Check your connection and try again.':e.message,'bad'));
 </script>
 </body>
 </html>
