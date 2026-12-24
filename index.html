@@ -63,9 +63,9 @@ summary{cursor:pointer;color:var(--blue);font-weight:700}
 
   <section>
     <h2>2. Select photos</h2>
-    <p class="sub">Draw a rectangle or lasso on the map, or click points one at a time. Each shape adds to the selection.</p>
+    <p class="sub">Draw a rectangle or lasso on the map, or click points one at a time. You can also zoom in and select everything in view. Each step adds to the selection.</p>
     <div id="projBox"><label for="proj" id="projLabel">Show one project</label><select id="proj"></select></div>
-    <div class="row"><button id="allBtn" disabled>Select all shown</button></div>
+    <div class="row"><button id="allBtn" disabled>Select all in map view</button></div>
     <label for="link">Or paste the Data Viewer link after selecting points there</label>
     <input id="link" type="text" autocomplete="off" placeholder="https://experience.arcgis.com/experience/...">
     <div class="row"><button id="linkBtn" disabled>Use link</button><button id="fileBtn" disabled>Open an exported file</button></div>
@@ -311,7 +311,7 @@ async function download(){
 /* ---------- Wiring ---------- */
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 $('clear').onclick=()=>{S.sel.clear();refresh()};
-$('allBtn').onclick=()=>{shown().forEach(([id])=>S.sel.add(id));refresh()};
+$('allBtn').onclick=()=>{const b=map.getBounds(); let n=0; marks.forEach((m,id)=>{if(b.contains(m.getLatLng())){n++; S.sel.add(id)}}); refresh(); if(!n) say('No photo points in the current map view.')};
 $('proj').onchange=()=>drawPoints(true);
 $('nameBy').onchange=()=>refresh();
 $('fileBtn').onclick=()=>$('file').click();
