@@ -63,6 +63,8 @@ summary{cursor:pointer;color:var(--blue);font-weight:700}
 <script>
 /* PHOTO LAYER: must be the same layer the Data Viewer uses */
 const LAYER='https://services7.arcgis.com/vZE8iWev3YlXRRXa/arcgis/rest/services/BSC_Survey_Site_Photos_TEST/FeatureServer';
+/* DATA VIEWER ID for that layer: Experience Builder > Data > Copy data ID */
+const VIEWER_ID='dataSource_1-18c4b0dd5a6-layer-12';
 
 const $=id=>document.getElementById(id);
 const PART_BYTES=400*1024*1024;               // start a new zip after about 400 MB
@@ -112,17 +114,31 @@ const projOf=f=>{const v=S.projF?f.attributes[S.projF]:null; return v==null||Str
 
 /* ---------- Selection from a link ----------
    This page:    ...#ids=12,13,14   (OBJECTIDs, sent by a Data Viewer button)
-   Embed widget: ...#sel=id:<data source>:12+13+14   (the Data Viewer's own data_s value)
-   Pasted link:  Data Viewer address holding #data_s=id:<data source>:12+13+14 */
-function idsFromLink(u){
-  let t=u; try{t=decodeURIComponent(u)}catch(e){}
-  const own=t.match(/[#?&]ids=([\d,+ ]+)/); if(own) return own[1].split(/[,+ ]+/).filter(Boolean).map(Number);
-  const part=(t.match(/[#?&](?:data_s|sel)=([^&]*)/)||[])[1], old=(t.match(/[#?&]data_id=([^&#]*)/)||[])[1];
-  const sets=[...(part||'').matchAll(/(?:^|,)id:([^:,]+):([\d+ ]+)/g),...(part?'':old||'').matchAll(/(?:^|,)([^:,]+):([\d+ ]+)/g)].map(m=>m[2].split(/[+ ]+/).filter(Boolean).map(Number).sort((a,b)=>a-b).join());
-  const uniq=[...new Set(sets.filter(Boolean))];
-  if(uniq.length>1) throw new Error('That link has selections from more than one layer. Clear the other selections in the Data Viewer, then copy the link again.');
-  if(!uniq.length) throw new Error('No selected records were found in that link. Select points in the Data Viewer, then copy its full address again.');
-  return uniq[0].split(',').map(Number);
+   Embed widget: ...#sel=<the Data Viewer's own data_s value>
+   Pasted link:  Data Viewer address holding #data_s=...
+   data_s is id:<layers>:12+13+14, geometry:<layers>:{shape} or where:<layers>:condition */
+function readLink(u){
+  const full=t=>{for(let i=0;i<3&&/%[0-9a-f]{2}/i.test(t);i++){try{t=decodeURIComponent(t)}catch(e){break}} return t};
+  const own=full(u).match(/[#?&]ids=([\d,+ ]+)/); if(own) return [{type:'id',ids:own[1].split(/[,+ ]+/).filter(Boolean).map(Number)}];
+  const raw=u.match(/[#?&](?:data_s|sel)=([^&]*)/i), old=u.match(/[#?&]data_id=([^&#]*)/i);
+  const t=raw?full(raw[1]):old?full(old[1]).replace(/(^|,)(?=[^,:]+:)/g,'$1id:'):'', out=[], start=/(?:^|,)(id|geometry|where):([^:]+):/g; let m;
+  while(m=start.exec(t)){
+    let k=start.lastIndex, e={type:m[1],layers:m[2].split('~')};
+    if(e.type==='geometry'){let d=0,x=k; for(;x<t.length;x++){if(t[x]==='{') d++; if(t[x]==='}'&&!--d){x++;break}} try{e.geometry=JSON.parse(t.slice(k,x))}catch(err){throw new Error('The selection shape in that link was cut off. Copy the full address and try again.')} k=x}
+    else{const n=t.slice(k).search(/,(?:id|geometry|where):/), v=n<0?t.slice(k):t.slice(k,k+n); if(e.type==='id') e.ids=v.split(/[+ ]+/).filter(Boolean).map(Number); else e.where=v; k+=v.length}
+    start.lastIndex=k; out.push(e)}
+  if(!out.length) throw new Error('No selection was found in that link. Select points in the Data Viewer, then copy its full address again.');
+  const mine=out.filter(e=>e.layers.some(l=>l.toLowerCase().includes(VIEWER_ID.toLowerCase())));
+  if(!mine.length) throw new Error('That link has a selection, but not from the photo layer. Select photo points in the Data Viewer and try again.');
+  return mine;
+}
+// Runs one selection against the photo layer and returns the OBJECTIDs found
+async function findPhotos(e){
+  const found=[], keep=j=>(j.features||[]).forEach(f=>{const id=f.attributes[S.oid]; S.feats.set(id,f); found.push(id)}), base={outFields:'*',returnGeometry:true,outSR:4326};
+  if(e.type==='id'){for(let i=0;i<e.ids.length;i+=200) keep(await api(S.url+'/query',{...base,objectIds:e.ids.slice(i,i+200).join(',')})); return found}
+  const g=e.geometry, q={...base,orderByFields:S.oid};
+  if(g){const sr=g.spatialReference||{}; Object.assign(q,{geometry:JSON.stringify(g),geometryType:'esriGeometry'+(g.rings?'Polygon':g.paths?'Polyline':g.points?'Multipoint':g.xmin!=null?'Envelope':'Point'),inSR:sr.latestWkid||sr.wkid||102100,spatialRel:'esriSpatialRelIntersects'})}
+  for(let last=-1;;){const n=found.length, j=await api(S.url+'/query',{...q,where:S.oid+' > '+last+(e.where?' AND ('+e.where+')':'')}); keep(j); if(found.length===n||!j.exceededTransferLimit) return found; last=Math.max(...found.slice(n))}
 }
 const framed=window.self!==window.top;            // true inside the Data Viewer
 const sent=()=>{let t=location.search+location.hash; try{t=decodeURIComponent(t)}catch(e){} return /[#?&](ids|sel)=[^&{]*\d/i.test(t)};
@@ -131,14 +147,13 @@ async function useLink(u,from){
   if(S.busy){next=[u,from]; return} last=[u,from]; $('newTab').hidden=true; S.sel=new Set(); S.busy=true; refresh(); let msg='',kind='bad';
   try{
     if(!u) throw new Error('Paste a Data Viewer link first.');
-    const ids=[...new Set(idsFromLink(u))]; say('Finding the selected photos\u2026');
-    await ready(); $('tokBox').hidden=true;
-    for(let i=0;i<ids.length;i+=200){const j=await api(S.url+'/query',{objectIds:ids.slice(i,i+200).join(','),outFields:'*',returnGeometry:true,outSR:4326});
-      (j.features||[]).forEach(f=>S.feats.set(f.attributes[S.oid],f))}
-    const hit=ids.filter(i=>S.feats.has(i)), miss=ids.length-hit.length;
-    if(!hit.length) throw new Error('None of the records in that link were found in the photo layer. The Data Viewer may be using a different layer.');
+    const picks=readLink(u); say('Finding the selected photos\u2026'); await ready(); $('tokBox').hidden=true;
+    const hit=new Set(), asked=new Set(); let shape=false;
+    for(const e of picks){(await findPhotos(e)).forEach(i=>hit.add(i)); e.ids?e.ids.forEach(i=>asked.add(i)):shape=true}
+    const miss=[...asked].filter(i=>!hit.has(i)).length;
+    if(!hit.size) throw new Error(shape?'No photos were found in the area you selected.':'None of the records in that link were found in the photo layer. The Data Viewer may be using a different layer.');
     S.sel=new Set(hit); await loadAtt();
-    msg='Selected '+plural(hit.length,'point')+' from '+from+'.'+(miss?' '+plural(miss,'record')+' did not match the photo layer.':''); if(!miss) kind='ok';
+    msg='Selected '+plural(hit.size,'point')+' from '+from+'.'+(miss?' '+plural(miss,'record')+' did not match the photo layer.':''); if(!miss) kind='ok';
   }catch(e){msg=e.message==='Failed to fetch'?'Could not reach ArcGIS. Check your connection and try again.':e.message}
   S.busy=false; refresh(); say(msg,kind); runNext();
 }
@@ -212,7 +227,7 @@ $('go').onclick=download;
 $('tokBtn').onclick=()=>last?useLink(...last):ready().then(()=>{$('tokBox').hidden=true; say('')}).catch(e=>say(e.message,'bad'));
 const fromUrl=()=>{if(sent()){if(!framed) $('link').value=location.href; useLink(location.search+location.hash,framed?'the map':'the Data Viewer')} else if(framed) clearAll(); note()};
 // says so if the Embed widget passed its placeholder instead of a selection
-const note=()=>{if(framed&&/%7B|\{/i.test(location.hash+location.search)) say('The Data Viewer did not fill in the selection. Received: '+decodeURIComponent(location.search+location.hash),'bad')};
+const note=()=>{if(framed&&/(%7B|\{)appURL/i.test(location.hash+location.search)) say('The Data Viewer did not fill in the selection. Received: '+decodeURIComponent(location.search+location.hash),'bad')};
 if(framed){document.documentElement.classList.add('framed'); $('pasteBox').hidden=true}
 addEventListener('hashchange',fromUrl); refresh();
 if(sent()){fromUrl(); if(!framed&&/[&]start=1/.test(location.hash)){const t=setInterval(()=>{if(S.busy) return; clearInterval(t); if(!$('go').disabled) download()},100)}} else ready().then(note).catch(e=>say(e.message==='Failed to fetch'?'Could not reach ArcGIS. Check your connection and try again.':e.message,'bad'));
